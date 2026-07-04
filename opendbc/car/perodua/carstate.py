@@ -13,6 +13,18 @@ from opendbc.car.perodua.values import CarControllerParams
 ButtonType = structs.CarState.ButtonEvent.Type
 SEC_HOLD_TO_STEP_SPEED = 0.6
 
+# gasPressed from the analog pedal (GAS_PEDAL.APPS_1, ~0..1), not the 1-bit
+# GAS_PEDAL_2.GAS_PEDAL_STEP switch: on routes 00000102/00000104 the bit was wrong in both
+# directions while cruising (23s+ reading pressed with the pedal at zero AND 35s missing real
+# presses), and its 200ms flickers snapped long control on/off mid-coast (worst jerk event of
+# route 00000102). Semantics: ANY pedal touch overrides long control. APPS reads a hard 0 with
+# the foot off (p99.9 = 0.0 over 200s of braking on both routes), so the ON threshold is set at
+# the lightest resolvable touch. Presses register instantly; the release debounce only keeps a
+# sub-quarter-second sensor flicker from re-engaging control mid-touch.
+GAS_PRESSED_APPS_ON = 0.004
+GAS_PRESSED_APPS_OFF = 0.002
+GAS_RELEASE_DEBOUNCE_FRAMES = 25  # 0.25 s at 100 Hz
+
 
 class CarState(CarStateBase):
   def __init__(self, CP):
@@ -49,6 +61,8 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lkaDisabled = 0
+    self.gas_pressed = False
+    self.gas_release_cnt = 0
 
     self.p = CarControllerParams(CP)
     self.prev_distance_val = -1
@@ -88,8 +102,16 @@ class CarState(CarStateBase):
 
     self.is_cruise_latch = False if (ret.doorOpen or ret.seatbeltUnlatched) else self.is_cruise_latch
 
-    # gas pedal
-    ret.gasPressed = not bool(cp.vl["GAS_PEDAL_2"]['GAS_PEDAL_STEP'])
+    # gas pedal: analog APPS with hysteresis + release debounce, not the GAS_PEDAL_2 bit (see top)
+    gas = float(cp.vl["GAS_PEDAL"]["APPS_1"])
+    if gas > (GAS_PRESSED_APPS_OFF if self.gas_pressed else GAS_PRESSED_APPS_ON):
+      self.gas_pressed = True
+      self.gas_release_cnt = 0
+    elif self.gas_pressed:
+      self.gas_release_cnt += 1
+      if self.gas_release_cnt >= GAS_RELEASE_DEBOUNCE_FRAMES:
+        self.gas_pressed = False
+    ret.gasPressed = self.gas_pressed
 
     # brake pedal
     ret.brakePressed = bool(cp.vl["BRAKE"]['BRAKE_ENGAGED'])
