@@ -10,14 +10,13 @@ static void perodua_rx_hook(const CANPacket_t *msg) {
     safety.brake_pressed = GET_BIT(msg, 5U);
   }
 
-  // Gas pressed from GAS_PEDAL_2 (399) bit 1, pressed when 0
-  if ((msg->addr == 399U) && (msg->bus == 0U)) {
-    safety.gas_pressed = !GET_BIT(msg, 1U);
-  }
-
-  // Fallback gas from PCM_BUTTONS (520) PEDAL_DEPRESSED at bit 12
-  if ((msg->addr == 520U) && (msg->bus == 0U)) {
-    safety.gas_pressed = GET_BIT(msg, 12U);
+  // Gas pressed from GAS_PEDAL (398) APPS_1 analog, 13 bits MSB at bit 12 (byte1 low 5 bits + byte2),
+  // factor 0.00015625. Threshold 25 counts = 0.4% pedal (any touch overrides; sensor reads a hard 0
+  // with the foot off), matching carstate GAS_PRESSED_APPS_ON.
+  // The GAS_PEDAL_2 (399) 1-bit switch used before misreads in both directions while cruising.
+  if ((msg->addr == 398U) && (msg->bus == 0U)) {
+    uint16_t apps_1 = (uint16_t)((((uint16_t)msg->data[1] & 0x1FU) << 8) | (uint16_t)msg->data[2]);
+    safety.gas_pressed = apps_1 > 25U;
   }
 
   // ACC availability and engagement from ACC_CMD_HUD (627) on cam bus 2
