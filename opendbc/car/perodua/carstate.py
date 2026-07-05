@@ -22,10 +22,10 @@ SEC_HOLD_TO_STEP_SPEED = 0.6
 # feedback (route 0000011d, ~2 Hz). The switch's apparent "unreliability while cruising" in
 # earlier analysis was an artifact of using APPS as ground truth: its coast-time "false"
 # presses are a genuinely resting foot (pedal touched, throttle closed - matches the any-touch
-# override semantics), and its "missed" presses were ACC throttle, not a foot. Its one real
-# flaw is micro-flicker on a feathering foot: the release debounce merges those so long
-# control does not cycle; presses still register instantly.
-GAS_RELEASE_DEBOUNCE_FRAMES = 25  # 0.25 s at 100 Hz
+# override semantics), and its "missed" presses were ACC throttle, not a foot.
+# Used RAW, no debounce: release resumes control instantly (user preference). A sub-250ms
+# contact flicker from a feathering foot therefore re-engages long for a blink (~1x/min of
+# pedal-riding), which the controller's command slew and brake engage-debounce render inert.
 
 
 class CarState(CarStateBase):
@@ -63,8 +63,6 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lkaDisabled = 0
-    self.gas_pressed = False
-    self.gas_release_cnt = 0
 
     self.p = CarControllerParams(CP)
     self.prev_distance_val = -1
@@ -104,15 +102,8 @@ class CarState(CarStateBase):
 
     self.is_cruise_latch = False if (ret.doorOpen or ret.seatbeltUnlatched) else self.is_cruise_latch
 
-    # gas pedal: driver contact switch with release debounce; never APPS (see comment at top)
-    if not bool(cp.vl["GAS_PEDAL_2"]["GAS_PEDAL_STEP"]):
-      self.gas_pressed = True
-      self.gas_release_cnt = 0
-    elif self.gas_pressed:
-      self.gas_release_cnt += 1
-      if self.gas_release_cnt >= GAS_RELEASE_DEBOUNCE_FRAMES:
-        self.gas_pressed = False
-    ret.gasPressed = self.gas_pressed
+    # gas pedal: driver contact switch, raw; never APPS (see comment at top)
+    ret.gasPressed = not bool(cp.vl["GAS_PEDAL_2"]["GAS_PEDAL_STEP"])
 
     # brake pedal
     ret.brakePressed = bool(cp.vl["BRAKE"]['BRAKE_ENGAGED'])
