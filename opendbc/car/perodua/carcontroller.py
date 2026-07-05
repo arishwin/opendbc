@@ -37,8 +37,12 @@ GAP_DEADBAND_KPH = 4.0     # base gap to clear the ECU deadband when accel inten
 GAP_DEADBAND_RAMP = 0.3    # m/s^2 of request over which the deadband gap fades in, so the command
                            # is continuous through accel=0 instead of stepping by the full deadband
 LEAD_GAP_CAP_KPH = 12.0    # cap commanded gap when a lead is visible (preserve fine following)
+# Low-speed gap cap: sanity backstop only. The original tight values ([3,5,8,14,30], pre-dating the
+# command slew and the always-on closed loop) limited launch authority to <1 m/s^2 and could not
+# track the maneuver suite's +1.5 m/s^2 "start from stop" (route 0000011d). Launch jerk is now
+# guarded by the rise slew + closed-loop pull-back, not by starving the command.
 LOWSPEED_GAP_CAP_BP = [0., 5.0, 10.0, 20.0, 30.0]   # kph
-LOWSPEED_GAP_CAP_V = [3.0, 5.0, 8.0, 14.0, 30.0]    # max positive ACC_CMD-vEgo gap, kph
+LOWSPEED_GAP_CAP_V = [8.0, 10.0, 14.0, 20.0, 30.0]  # max positive ACC_CMD-vEgo gap, kph
 
 # Closed-loop accel correction wrapping the open-loop gap-inversion above. Feedback is the measured
 # longitudinal accel (KINEMATICS 0x1F0, the Daihatsu GVC analogue). The integral of

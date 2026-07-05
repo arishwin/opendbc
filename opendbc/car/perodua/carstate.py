@@ -17,12 +17,13 @@ SEC_HOLD_TO_STEP_SPEED = 0.6
 # GAS_PEDAL_2.GAS_PEDAL_STEP switch: on routes 00000102/00000104 the bit was wrong in both
 # directions while cruising (23s+ reading pressed with the pedal at zero AND 35s missing real
 # presses), and its 200ms flickers snapped long control on/off mid-coast (worst jerk event of
-# route 00000102). Semantics: ANY pedal touch overrides long control. APPS reads a hard 0 with
-# the foot off (p99.9 = 0.0 over 200s of braking on both routes), so the ON threshold is set at
-# the lightest resolvable touch. Presses register instantly; the release debounce only keeps a
-# sub-quarter-second sensor flicker from re-engaging control mid-touch.
-GAS_PRESSED_APPS_ON = 0.004
-GAS_PRESSED_APPS_OFF = 0.002
+# route 00000102). Semantics: any DELIBERATE pedal touch overrides long control, instantly.
+# The ON threshold must sit above the pedal's own mechanical vibration floor: with the foot
+# fully off, launch/driveline shake deflects the pedal up to 1.6% (route 0000011d - a 0.4%
+# threshold there self-cancelled every launch at ~2 Hz). Real presses measure >=3-10%.
+# The release debounce keeps a sub-quarter-second dip from re-engaging control mid-touch.
+GAS_PRESSED_APPS_ON = 0.02
+GAS_PRESSED_APPS_OFF = 0.01
 GAS_RELEASE_DEBOUNCE_FRAMES = 25  # 0.25 s at 100 Hz
 
 
