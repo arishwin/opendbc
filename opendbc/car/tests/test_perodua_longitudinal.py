@@ -9,7 +9,10 @@ FINGERPRINT = {i: {} for i in range(8)}
 
 def _make_ci():
   CP = CarInterface.get_params(CAR.MYVI, FINGERPRINT, [], alpha_long=False, is_release=False, docs=False)
-  return CarInterface(CP)
+  ci = CarInterface(CP)
+  ci.update([])  # populate CS.out + stock_* attrs from (empty) CAN
+  ci.CS.out.gasPressed = False  # empty-CAN GAS_PEDAL_2 defaults decode as "pedal pressed"
+  return ci
 
 
 def _cc(accel, lead=False):
@@ -39,7 +42,6 @@ def test_perodua_longitudinal_update_runs_and_is_sane():
   never entered the positive-accel branch and missed it. Here we exercise that branch.
   """
   ci = _make_ci()
-  ci.update([])  # populate CS.out + stock_* attrs from (empty) CAN
   now = 0
   for accel in (-3.0, -1.5, -0.2, 0.0, 0.2, 0.8, 1.5, 2.0):
     for v_ego in (0.0, 5.0, 13.0, 25.0):
@@ -67,7 +69,6 @@ def test_speed_command_continuous_through_zero_accel():
   speeds = {}
   for accel in (0.01, -0.01):
     ci = _make_ci()
-    ci.update([])
     ci.CS.out.vEgo = v_ego
     ci.CS.out.cruiseState.speedCluster = 25.0
     out, _ = _apply(ci, accel, 0)
@@ -79,7 +80,6 @@ def test_speed_command_continuous_through_zero_accel():
 def test_no_friction_brake_in_coast_band():
   """Light decel must be a throttle lift (ACC_CMD below vEgo), not a brake tap."""
   ci = _make_ci()
-  ci.update([])
   ci.CS.out.vEgo = 13.9
   ci.CS.out.cruiseState.speedCluster = 25.0
   _, now = _apply(ci, -0.2, 0, n=50)
@@ -100,7 +100,6 @@ def test_brake_rise_is_slew_limited():
   """Regression: on re-engage behind a close lead the planner steps 0 -> -3 m/s^2; the old code
   hit max brake within 400 ms (route 00000104 t=470, 4.9 m/s^3 head-nod)."""
   ci = _make_ci()
-  ci.update([])
   ci.CS.out.vEgo = 13.9
   ci.CS.out.cruiseState.speedCluster = 25.0
   _, now = _apply(ci, -3.0, 0)
@@ -117,7 +116,6 @@ def test_launch_holds_zero_gap_until_brake_pump_released():
   """Regression: route 00000104 t=429 - 5.2 m/s^3 lurch at motion onset from torque tip-in while
   the brake pump was still bleeding off. The command must hold zero gap until the pump releases."""
   ci = _make_ci()
-  ci.update([])
   ci.CS.out.vEgo = 0.0
   ci.CS.out.standstill = True
   ci.CS.out.cruiseState.speedCluster = 25.0
@@ -141,7 +139,6 @@ def test_command_continuous_and_no_brake_under_planner_dither():
   """Regression: at steady cruise the planner accel dithers through zero (~90 sign flips/min on
   routes 00000102/104); the command must stay slew-continuous and never tap the friction brake."""
   ci = _make_ci()
-  ci.update([])
   ci.CS.out.vEgo = 13.9
   ci.CS.out.cruiseState.speedCluster = 25.0
   now, prev, max_step = 0, None, 0.0
