@@ -13,17 +13,18 @@ from opendbc.car.perodua.values import CarControllerParams
 ButtonType = structs.CarState.ButtonEvent.Type
 SEC_HOLD_TO_STEP_SPEED = 0.6
 
-# gasPressed from the analog pedal (GAS_PEDAL.APPS_1, ~0..1), not the 1-bit
-# GAS_PEDAL_2.GAS_PEDAL_STEP switch: on routes 00000102/00000104 the bit was wrong in both
-# directions while cruising (23s+ reading pressed with the pedal at zero AND 35s missing real
-# presses), and its 200ms flickers snapped long control on/off mid-coast (worst jerk event of
-# route 00000102). Semantics: any DELIBERATE pedal touch overrides long control, instantly.
-# The ON threshold must sit above the pedal's own mechanical vibration floor: with the foot
-# fully off, launch/driveline shake deflects the pedal up to 1.6% (route 0000011d - a 0.4%
-# threshold there self-cancelled every launch at ~2 Hz). Real presses measure >=3-10%.
-# The release debounce keeps a sub-quarter-second dip from re-engaging control mid-touch.
-GAS_PRESSED_APPS_ON = 0.02
-GAS_PRESSED_APPS_OFF = 0.01
+# gasPressed = the GAS_PEDAL_2.GAS_PEDAL_STEP contact switch (pressed when 0), the true
+# DRIVER-pedal signal on this platform. Do NOT derive it from GAS_PEDAL.APPS_1: APPS is the
+# post-arbitration throttle/pedal-position signal and reads up to ~48% when the ACC ECU itself
+# accelerates with no foot on the pedal (route 00000104 t=575-580 it tracks the commanded gap
+# 1:1; 886/886 engaged-acceleration frames read >2% while the switch correctly read 0). An
+# APPS-thresholded gasPressed self-cancelled every ACC acceleration through its own throttle
+# feedback (route 0000011d, ~2 Hz). The switch's apparent "unreliability while cruising" in
+# earlier analysis was an artifact of using APPS as ground truth: its coast-time "false"
+# presses are a genuinely resting foot (pedal touched, throttle closed - matches the any-touch
+# override semantics), and its "missed" presses were ACC throttle, not a foot. Its one real
+# flaw is micro-flicker on a feathering foot: the release debounce merges those so long
+# control does not cycle; presses still register instantly.
 GAS_RELEASE_DEBOUNCE_FRAMES = 25  # 0.25 s at 100 Hz
 
 
@@ -103,9 +104,8 @@ class CarState(CarStateBase):
 
     self.is_cruise_latch = False if (ret.doorOpen or ret.seatbeltUnlatched) else self.is_cruise_latch
 
-    # gas pedal: analog APPS with hysteresis + release debounce, not the GAS_PEDAL_2 bit (see top)
-    gas = float(cp.vl["GAS_PEDAL"]["APPS_1"])
-    if gas > (GAS_PRESSED_APPS_OFF if self.gas_pressed else GAS_PRESSED_APPS_ON):
+    # gas pedal: driver contact switch with release debounce; never APPS (see comment at top)
+    if not bool(cp.vl["GAS_PEDAL_2"]["GAS_PEDAL_STEP"]):
       self.gas_pressed = True
       self.gas_release_cnt = 0
     elif self.gas_pressed:
