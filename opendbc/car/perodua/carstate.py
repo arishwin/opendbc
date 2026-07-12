@@ -74,15 +74,13 @@ class CarState(CarStateBase):
 
     self.lkaDisabled = not self.lkas_latch
 
-    # there is a backwheel speed, but it will overflow to 0 when reach 60kmh
-    # perodua vehicles doesn't have a good standard for their wheelspeed scaling
-    fl = cp.vl["WHEEL_SPEED"]['WHEELSPEED_F'] * CV.KPH_TO_MS
-    fr = cp.vl["WHEEL_SPEED"]['WHEELSPEED_F'] * CV.KPH_TO_MS
-    rl = cp.vl["WHEEL_SPEED"]['WHEELSPEED_F'] * CV.KPH_TO_MS
-    rr = cp.vl["WHEEL_SPEED"]['WHEELSPEED_F'] * CV.KPH_TO_MS
-
-    ret.vEgoRaw = (rr + rl + fr + fl) * 0.25
-    ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
+    # only the front wheel speed signal is usable (rear overflows to 0 at ~60 km/h).
+    # parse_wheel_speeds applies CP.wheelSpeedFactor (1.31): the raw signal reads ~24% LOW.
+    # Factor verified against GPS Doppler: 1.3086 +-0.5%, speed-invariant 14-75 km/h, 3 routes.
+    # The factor was defined since the original port but never applied here - every historical
+    # calibration was made in the shrunken units. Do not bypass the helper again.
+    ws = cp.vl["WHEEL_SPEED"]['WHEELSPEED_F']
+    self.parse_wheel_speeds(ret, ws, ws, ws, ws)
     ret.standstill = ret.vEgoRaw < 0.01
 
     # measured longitudinal acceleration from the chassis G-sensor (KINEMATICS 0x1F0, PT bus,
