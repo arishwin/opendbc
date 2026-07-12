@@ -9,20 +9,19 @@ from opendbc.car.docs_definitions import CarDocs, CarParts, CarHarness
 
 HUD_MULTIPLIER = 1.04
 
-# The cluster (and the ACC ECU's internal speed used to track ACC_CMD) reads above true
-# wheel speed. ACC_CMD must be sent in this cluster scale and the driver's set speed
-# converted out of it, with the same ratio in both directions so the loop is consistent:
-# at steady state ACC_CMD == SET_SPEED == the ECU's internal speed.
-# Breakpoints take vEgo in m/s and keep the historical Myvi calibration: over the real
-# 0-40 m/s range this evaluates to ~1.061 down to ~1.049.
-CLUSTER_SPEED_RATIO_BP = [0., 140.]
-CLUSTER_SPEED_RATIO_V = [1.0615, 1.0170]
+# The ACC ECU tracks ACC_CMD against its internal speed, which reads ~1.4% above TRUE speed
+# (measured: UI_SPEED / GPS-verified true speed = 1.0144, consistent across routes
+# 00000104/00000128). ACC_CMD is sent in that scale and the driver's set speed converted out
+# of it, so at steady state ACC_CMD == SET_SPEED == the ECU's internal speed.
+# The old 1.0615..1.0170 table was fit while vEgo read ~24% LOW (wheelSpeedFactor never
+# applied) and absorbed part of that scale error - do not resurrect it.
+CLUSTER_SPEED_RATIO = 1.0144
 
 Ecu = CarParams.Ecu
 
 
 def cluster_speed_ratio(v_ego: float) -> float:
-  return float(interp(v_ego, CLUSTER_SPEED_RATIO_BP, CLUSTER_SPEED_RATIO_V))
+  return CLUSTER_SPEED_RATIO
 
 
 @dataclass

@@ -23,25 +23,29 @@ BRAKE_M = 1.4
 # the ECU responds to the gap between ACC_CMD and its internal speed, so the lookahead sets
 # how much speed error one m/s^2 of requested accel produces. A bigger error is needed at
 # higher speed to make the ECU downshift / open the throttle against the reduced engine headroom.
-SPEED_LOOKAHEAD_BP = [0., 2.9, 8.3, 16.7, 27.8]  # m/s
+SPEED_LOOKAHEAD_BP = [0., 3.8, 10.9, 21.9, 36.4]  # m/s (true units)
 SPEED_LOOKAHEAD_V = [1.0, 1.2, 1.4, 1.6, 1.8]    # s
 
-# Transfer-inversion gap controller (replaces the lookahead for positive accel).
-# kph of (ACC_CMD - vEgo) speed gap to command per 1 m/s^2 of requested accel. The DNGA ACC ECU
-# is a weak speed servo: on route 4abf798c.../000000ee it needs ~30-40 kph of gap for ~1 m/s^2 at
-# city speed and its authority halves ~every 13 kph. Gentle at low speed (servo responsive there),
-# aggressive at high speed. The 70/110 km/h points are EXTRAPOLATED - refit from a highway log.
-GAP_GAIN_BP = [1.5, 4.2, 8.3, 13.9, 19.4, 30.6]   # m/s  (~5,15,30,50,70,110 km/h)
-GAP_GAIN_V  = [5.,  10., 22., 38.,  55.,  90.]      # kph of gap per (m/s^2)
-GAP_DEADBAND_KPH = 4.0     # base gap to clear the ECU deadband when accel intent>0
+# Transfer-inversion gap controller (replaces the lookahead for positive accel), TRUE units.
+# kph of (ACC_CMD - ECU internal speed) gap per 1 m/s^2 of requested accel. Measured from routes
+# 00000104/00000128 in true units: (ACC_CMD - UI_SPEED)/kinA ~= 3-4 kph/(m/s^2), nearly flat
+# 5-40 km/h. The old table ([5..90], steeply speed-growing) was fit while vEgo read 24% low and
+# mostly compensated the resulting speed-proportional command deficit - the "weak servo needing
+# 30-40 kph gaps" premise was a scale artifact; real gaps are a few kph, like stock. Points above
+# ~40 km/h are conservative extrapolation (engine headroom does shrink with speed) - refit from
+# the full maneuver suite.
+GAP_GAIN_BP = [2.0, 5.5, 11.0, 18.0, 25.0, 40.0]   # m/s true (~7,20,40,65,90,145 km/h)
+GAP_GAIN_V  = [3.0, 3.5, 4.0, 6.0, 9.0, 15.0]      # kph of gap per (m/s^2)
+GAP_DEADBAND_KPH = 1.5     # stock ACC holds speed within ~+-1.5 kph of its internal speed
 GAP_DEADBAND_RAMP = 0.3    # m/s^2 of request over which the deadband gap fades in, so the command
                            # is continuous through accel=0 instead of stepping by the full deadband
-LEAD_GAP_CAP_KPH = 12.0    # cap commanded gap when a lead is visible (preserve fine following)
+LEAD_GAP_CAP_KPH = 8.0     # cap commanded gap when a lead is visible (preserve fine following);
+                           # the old 12 was in deficit-inflated units (effective true value ~5-9)
 # Low-speed gap cap: sanity backstop only. The original tight values ([3,5,8,14,30], pre-dating the
 # command slew and the always-on closed loop) limited launch authority to <1 m/s^2 and could not
 # track the maneuver suite's +1.5 m/s^2 "start from stop" (route 0000011d). Launch jerk is now
 # guarded by the rise slew + closed-loop pull-back, not by starving the command.
-LOWSPEED_GAP_CAP_BP = [0., 5.0, 10.0, 20.0, 30.0]   # kph
+LOWSPEED_GAP_CAP_BP = [0., 6.5, 13.0, 26.0, 39.0]   # kph (true)
 LOWSPEED_GAP_CAP_V = [8.0, 10.0, 14.0, 20.0, 30.0]  # max positive ACC_CMD-vEgo gap, kph
 
 # Closed-loop accel correction wrapping the open-loop gap-inversion above. Feedback is the measured
@@ -69,7 +73,7 @@ A_MEAS_TAU = 0.20      # s, low-pass time constant on the measured accel
 # stepping. And the closed-loop integral pumps the command faster at low speed (raises jerk), so bleed
 # it out below LOWSPEED_KI_OFF. The ~0.9-1.0 mean|jerk| floor below this is plant-intrinsic (ECU servo
 # decoupled at R2~0.01 + driveline lash) and is NOT reachable from the speed command - do not chase it.
-LAUNCH_SLEW_VEGO = 30.0 * CV.KPH_TO_MS   # only slew the rising command below 30 km/h
+LAUNCH_SLEW_VEGO = 40.0 * CV.KPH_TO_MS   # only slew the rising command below 40 true km/h
 LAUNCH_SLEW_KPH_S = 12.0                  # max rise rate of the speed command at launch/low speed
 
 # Launch handoff (route 00000104 t=429: 5.2 m/s^3 jerk AT motion onset with ~zero commanded gap and
@@ -292,8 +296,10 @@ class CarController(CarControllerBase):
       if v_ego_kph < LOWSPEED_GAP_CAP_BP[-1] and gap_kph > low_speed_gap_cap:
         gap_kph = low_speed_gap_cap
         sat = True
+      # the set speed is a cluster-scale value: bring it into wheel-true kph via the ratio
+      # before differencing (mixing domains understated headroom by the scale margin)
       set_speed_kph = CS.out.cruiseState.speedCluster * CV.MS_TO_KPH
-      headroom_kph = max(0., set_speed_kph - CS.out.vEgo * CV.MS_TO_KPH)
+      headroom_kph = max(0., set_speed_kph / cluster_speed_ratio(CS.out.vEgo) - v_ego_kph)
       if gap_kph > headroom_kph:
         gap_kph = headroom_kph
         sat = True
@@ -359,8 +365,8 @@ class CarController(CarControllerBase):
     # if CS.out.vEgo > 8.33:
     #   des_speed = rate_limit_positive_speed(des_speed, self.last_des_speed)
 
-    # reduce max brake when below 10kmh to reduce jerk. TODO: more elegant way to do this?
-    if CS.out.vEgo < 2.8:
+    # reduce max brake at low speed to reduce jerk. TODO: more elegant way to do this?
+    if CS.out.vEgo < 3.7:
       apply_brake = clip(apply_brake, 0., 0.8)
 
     # always clear dtc for dnga for the first 10s
