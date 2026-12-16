@@ -8,8 +8,6 @@ from opendbc.car.interfaces import CarStateBase
 from opendbc.car.perodua.values import DBC, HUD_MULTIPLIER, cluster_speed_ratio
 from time import time # existing infra to reuse?
 
-from opendbc.car.perodua.values import CarControllerParams
-
 ButtonType = structs.CarState.ButtonEvent.Type
 SEC_HOLD_TO_STEP_SPEED = 0.6
 
@@ -64,7 +62,6 @@ class CarState(CarStateBase):
     self.distance_button = 0
     self.lkaDisabled = 0
 
-    self.p = CarControllerParams(CP)
     self.prev_distance_val = -1
 
   def update(self, can_parsers) -> structs.CarState:

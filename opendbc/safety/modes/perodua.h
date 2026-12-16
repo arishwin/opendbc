@@ -28,7 +28,9 @@ static void perodua_rx_hook(const CANPacket_t *msg) {
     }
   }
   safety.vehicle_moving = true;
-  safety.controls_allowed = true;
+  if (!safety.controls_allowed) {
+    enter_controls();
+  }
   SAFETY_UNUSED(msg);
 }
 

@@ -203,7 +203,7 @@ class CarController(CarControllerBase):
     self.steer_rate_limited = False
     self.steering_direction = False
     self.brake_pressed = False
-    self.params = CarControllerParams(CP)
+    self.params = CarControllerParams()
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
     self.brake = 0
     self.last_pump = 0
@@ -248,8 +248,7 @@ class CarController(CarControllerBase):
     pcm_cancel_cmd = CC.cruiseControl.cancel
 
     # steer
-    steer_max_interp = interp(CS.out.vEgo, self.params.STEER_BP, self.params.STEER_LIM_TORQ)
-    new_steer = int(round(actuators.torque * steer_max_interp))
+    new_steer = int(round(actuators.torque * self.params.STEER_MAX))
 
     isBlinkerOn = CS.out.leftBlinker != CS.out.rightBlinker
     apply_steer = apply_steer_torque_limits(new_steer, self.last_steer, CS.out.steeringTorqueEps, isBlinkerOn, self.params)

@@ -43,22 +43,17 @@ class CAR(Platforms):
   MYVI = PeroduaPlatformConfig(
     [PeroduaCarDocs("Perodua Myvi AV 2022-25", "Perodua Smart Drive Assist")],
     # TODO: see if steer ratio correct, comma logs reports 13
-    CarSpecs(mass=1025.,wheelbase=2.5,steerRatio=17.44,tireStiffnessFactor=0.9871,centerToFrontRatio=0.44)
+    CarSpecs(wheelbase=2.5, steerRatio=17.44, tireStiffnessFactor=0.9871, centerToFrontRatio=0.44)
   )
 
 
 class CarControllerParams:
-  def __init__(self, CP):
+  STEER_MAX = 255
+  STEER_STEP = 4  # TODO: check if need change
+  BRAKE_SCALE = 3.3
 
-    self.STEER_MAX = CP.lateralParams.torqueV[0]
-    self.STEER_STEP = 4  # TODO: check if need change
-    self.STEER_BP = CP.lateralParams.torqueBP
-    self.STEER_LIM_TORQ = CP.lateralParams.torqueV
-    self.BRAKE_SCALE = 3.3
-
-    # for torque limit calculation
-    self.STEER_DELTA_UP = 10
-    self.STEER_DELTA_DOWN = 30
+  STEER_DELTA_UP = 10
+  STEER_DELTA_DOWN = 30
 
 
 DBC = CAR.create_dbc_map()
@@ -78,5 +73,6 @@ FW_QUERY_CONFIG = FwQueryConfig(
       whitelist_ecus=[Ecu.engine],
       bus=0,
     )],        # no active queries
+  fw_version_regex=br"\x03[A-Z0-9]{8}\x00{8}[A-Z0-9]{8}\x00{8}[A-Z0-9]{7}\x00{9}",
   extra_ecus=[],      # or minimal list
 )
