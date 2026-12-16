@@ -9,20 +9,19 @@ from opendbc.car.docs_definitions import CarDocs, CarParts, CarHarness
 
 HUD_MULTIPLIER = 1.04
 
-# The cluster (and the ACC ECU's internal speed used to track ACC_CMD) reads above true
-# wheel speed. ACC_CMD must be sent in this cluster scale and the driver's set speed
-# converted out of it, with the same ratio in both directions so the loop is consistent:
-# at steady state ACC_CMD == SET_SPEED == the ECU's internal speed.
-# Breakpoints take vEgo in m/s and keep the historical Myvi calibration: over the real
-# 0-40 m/s range this evaluates to ~1.061 down to ~1.049.
-CLUSTER_SPEED_RATIO_BP = [0., 140.]
-CLUSTER_SPEED_RATIO_V = [1.0615, 1.0170]
+# The ACC ECU tracks ACC_CMD against its internal speed, which reads ~1.4% above TRUE speed
+# (measured: UI_SPEED / GPS-verified true speed = 1.0144, consistent across routes
+# 00000104/00000128). ACC_CMD is sent in that scale and the driver's set speed converted out
+# of it, so at steady state ACC_CMD == SET_SPEED == the ECU's internal speed.
+# The old 1.0615..1.0170 table was fit while vEgo read ~24% LOW (wheelSpeedFactor never
+# applied) and absorbed part of that scale error - do not resurrect it.
+CLUSTER_SPEED_RATIO = 1.0144
 
 Ecu = CarParams.Ecu
 
 
 def cluster_speed_ratio(v_ego: float) -> float:
-  return float(interp(v_ego, CLUSTER_SPEED_RATIO_BP, CLUSTER_SPEED_RATIO_V))
+  return CLUSTER_SPEED_RATIO
 
 
 @dataclass
@@ -44,22 +43,17 @@ class CAR(Platforms):
   MYVI = PeroduaPlatformConfig(
     [PeroduaCarDocs("Perodua Myvi AV 2022-25", "Perodua Smart Drive Assist")],
     # TODO: see if steer ratio correct, comma logs reports 13
-    CarSpecs(mass=1025.,wheelbase=2.5,steerRatio=17.44,tireStiffnessFactor=0.9871,centerToFrontRatio=0.44)
+    CarSpecs(wheelbase=2.5, steerRatio=17.44, tireStiffnessFactor=0.9871, centerToFrontRatio=0.44)
   )
 
 
 class CarControllerParams:
-  def __init__(self, CP):
+  STEER_MAX = 255
+  STEER_STEP = 4  # TODO: check if need change
+  BRAKE_SCALE = 3.3
 
-    self.STEER_MAX = CP.lateralParams.torqueV[0]
-    self.STEER_STEP = 4  # TODO: check if need change
-    self.STEER_BP = CP.lateralParams.torqueBP
-    self.STEER_LIM_TORQ = CP.lateralParams.torqueV
-    self.BRAKE_SCALE = 3.3
-
-    # for torque limit calculation
-    self.STEER_DELTA_UP = 10
-    self.STEER_DELTA_DOWN = 30
+  STEER_DELTA_UP = 10
+  STEER_DELTA_DOWN = 30
 
 
 DBC = CAR.create_dbc_map()
@@ -79,5 +73,6 @@ FW_QUERY_CONFIG = FwQueryConfig(
       whitelist_ecus=[Ecu.engine],
       bus=0,
     )],        # no active queries
+  fw_version_regex=br"\x03[A-Z0-9]{8}\x00{8}[A-Z0-9]{8}\x00{8}[A-Z0-9]{7}\x00{9}",
   extra_ecus=[],      # or minimal list
 )

@@ -10,14 +10,12 @@ static void perodua_rx_hook(const CANPacket_t *msg) {
     safety.brake_pressed = GET_BIT(msg, 5U);
   }
 
-  // Gas pressed from GAS_PEDAL_2 (399) bit 1, pressed when 0
+  // Gas pressed from GAS_PEDAL_2 (399) bit 1, pressed when 0 - the driver-pedal contact switch.
+  // Do NOT use GAS_PEDAL (398) APPS_1 here: it is the post-arbitration throttle/pedal signal and
+  // reads high when the ACC ECU itself accelerates with no foot on the pedal (route 00000104),
+  // which made an APPS-based gas_pressed self-cancel ACC acceleration via throttle feedback.
   if ((msg->addr == 399U) && (msg->bus == 0U)) {
     safety.gas_pressed = !GET_BIT(msg, 1U);
-  }
-
-  // Fallback gas from PCM_BUTTONS (520) PEDAL_DEPRESSED at bit 12
-  if ((msg->addr == 520U) && (msg->bus == 0U)) {
-    safety.gas_pressed = GET_BIT(msg, 12U);
   }
 
   // ACC availability and engagement from ACC_CMD_HUD (627) on cam bus 2
@@ -30,7 +28,9 @@ static void perodua_rx_hook(const CANPacket_t *msg) {
     }
   }
   safety.vehicle_moving = true;
-  safety.controls_allowed = true;
+  if (!safety.controls_allowed) {
+    enter_controls();
+  }
   SAFETY_UNUSED(msg);
 }
 
