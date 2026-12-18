@@ -77,35 +77,6 @@ def test_speed_command_continuous_through_zero_accel():
     f"des_speed steps {speeds} across accel=0 (should be continuous within ~1 kph)"
 
 
-def test_accel_feedback_can_reduce_a_capped_speed_gap():
-  ci = _make_ci()
-  ci.CS.out.vEgo = 5.5
-  ci.CS.out.cruiseState.speedCluster = 25.0
-
-  capped, now = _apply(ci, 2.0, 0, n=300, lead=True)
-  assert ci.CC._long_sat
-  capped_integral = ci.CC.long_pid.i
-  _, now = _apply(ci, 2.0, now, n=20, lead=True)
-  assert ci.CC.long_pid.i == capped_integral
-
-  ci.CS.long_accel = 3.2
-  recovered, _ = _apply(ci, 2.0, now, n=100, lead=True)
-  assert ci.CC.long_pid.i < capped_integral
-  assert recovered.speed < capped.speed - 0.2
-
-
-def test_excess_accel_pulls_back_the_speed_command_before_the_integral_catches_up():
-  ci = _make_ci()
-  ci.CS.out.vEgo = 8.0
-  ci.CS.out.cruiseState.speedCluster = 25.0
-  ci.CS.long_accel = 1.0
-
-  initial, now = _apply(ci, 1.0, 0, n=300)
-  ci.CS.long_accel = 2.5
-  corrected, _ = _apply(ci, 1.0, now, n=10)
-  assert corrected.speed < initial.speed - 0.35
-
-
 def test_no_friction_brake_in_coast_band():
   """Light decel must be a throttle lift (ACC_CMD below vEgo), not a brake tap."""
   ci = _make_ci()

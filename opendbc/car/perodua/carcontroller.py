@@ -57,7 +57,6 @@ LOWSPEED_GAP_CAP_V = [8.0, 10.0, 14.0, 20.0, 30.0]  # max positive ACC_CMD-vEgo 
 # plant, so these are intentionally gentle - tune up on-car.
 LONG_ACCEL_KP = 0.0
 LONG_ACCEL_KI = 0.5
-LONG_ACCEL_OVERSHOOT_KP = 0.8  # reduce positive speed demand when measured acceleration exceeds the request
 LONG_I_MAX = 0.8       # m/s^2 cap on the integral alone; enough for grade compensation (~7% grade)
                        # without letting a wound-up integral hold a large gap after the target collapses
 ACCEL_REQ_MAX = 5.0    # m/s^2 ceiling on the (feedforward + integral) accel request; the REAL command
@@ -278,14 +277,13 @@ class CarController(CarControllerBase):
     if acceleration > 0.:
       gain = float(interp(CS.out.vEgo, GAP_GAIN_BP, GAP_GAIN_V))   # kph of gap per m/s^2
       # closed loop: integrate (target - measured) accel onto the feedforward accel request, then
-      # invert through the transfer to a speed gap. The speed-gap caps only limit increases,
-      # so excess measured acceleration can still pull the request back below a cap.
-      accel_error = acceleration - self.a_meas
-      freeze_integrator = not long_active or (self._long_sat and accel_error > 0.)
-      self.long_pid.update(accel_error, feedforward=acceleration, speed=CS.out.vEgo, freeze_integrator=freeze_integrator)
+      # invert through the transfer to a speed gap. Freeze the integrator when the command is
+      # already saturated (set-speed headroom or lead cap) or while long is inactive.
+      accel_req = float(self.long_pid.update(acceleration - self.a_meas, feedforward=acceleration,
+                                             speed=CS.out.vEgo,
+                                             freeze_integrator=self._long_sat or not long_active))
       self.long_pid.i = float(clip(self.long_pid.i, -LONG_I_MAX, LONG_I_MAX))
-      overshoot_correction = min(accel_error, 0.) * LONG_ACCEL_OVERSHOOT_KP
-      accel_req = float(clip(self.long_pid.p + self.long_pid.i + self.long_pid.f + overshoot_correction, 0., ACCEL_REQ_MAX))
+      accel_req = float(clip(self.long_pid.p + self.long_pid.i + self.long_pid.f, 0., ACCEL_REQ_MAX))
       # deadband fades in with the request so the gap is continuous through accel=0
       gap_kph = gain * accel_req + GAP_DEADBAND_KPH * float(clip(accel_req / GAP_DEADBAND_RAMP, 0., 1.))
       sat = False
